@@ -2,7 +2,7 @@
 
 Web app per proiettare un'immagine e adattarla alla superficie: sposta, ruota, scala, inclina (shear) e correggi la prospettiva (keystone / corner pin).
 
-Apri `index.html` nel browser (oppure pubblicala con GitHub Pages).
+**Apri l'app:** https://aannun.github.io/ImageProjector/ (oppure apri `index.html` nel browser).
 
 ## Uso
 - Trascina un'immagine nella pagina, premi `O` per aprirla, o incollala con `Ctrl+V`.
