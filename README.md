@@ -1,0 +1,15 @@
+# Image Projector
+
+Web app per proiettare un'immagine e adattarla alla superficie: sposta, ruota, scala, inclina (shear) e correggi la prospettiva (keystone / corner pin).
+
+Apri `index.html` nel browser (oppure pubblicala con GitHub Pages).
+
+## Uso
+- Trascina un'immagine nella pagina, premi `O` per aprirla, o incollala con `Ctrl+V`.
+- `F` schermo intero, `H`/`Tab` nasconde il pannello.
+- Mouse: trascina = sposta, `Shift`+trascina = ruota, rotella = scala, `Shift`+rotella = ruota.
+- Tastiera (`Shift` ×10, `Alt` regolazione fine): frecce sposta, `Q`/`E` ruota, `+`/`-` scala, `Z`/`X` inclina X, `C`/`V` inclina Y.
+- `P` modalità angoli (prospettiva): trascina i 4 punti, oppure `1`–`4` per sceglierne uno e frecce per spostarlo.
+- `G` mostra una griglia sopra l'immagine per allineare.
+
+Immagine e impostazioni vengono salvate nel browser e ripristinate alla riapertura. Le impostazioni si possono anche esportare/importare in JSON.
