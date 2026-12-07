@@ -2,7 +2,10 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Image Projector</title>
 <style>
   * { box-sizing: border-box; }
@@ -55,6 +58,20 @@
   .check { display: flex; gap: 6px; align-items: center; margin: 4px 0; color: #bbb; }
   .keys { color: #999; font-size: 12px; line-height: 1.6; }
   kbd { background: #333; border: 1px solid #555; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; font: 11px monospace; color: #ddd; }
+  #fab { position: fixed; left: 12px; bottom: 12px; z-index: 15; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #555; background: rgba(30,30,35,.85); color: #ddd; font-size: 20px; cursor: pointer;
+    display: none; transition: opacity .4s; }
+  body.hidepanel #fab { display: block; }
+  body.nocursor #fab { opacity: 0; }
+  @media (max-width: 600px) {
+    #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 50vh; border-radius: 12px 12px 0 0; }
+    .row { grid-template-columns: 82px 1fr 62px 22px; }
+  }
+  @media (pointer: coarse) {
+    .handle { width: 44px; height: 44px; margin: -22px 0 0 -22px; font-size: 16px; }
+    button.b { padding: 8px 11px; }
+    .row { margin: 9px 0; }
+  }
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: rgba(30,30,35,.95);
     padding: 6px 14px; border-radius: 6px; border: 1px solid #444; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 20; }
   #toast.show { opacity: 1; }
@@ -105,6 +122,8 @@
 
   <h2>Comandi</h2>
   <div class="keys">
+    <b>Touch</b>: 1 dito = sposta · 2 dita: pizzica = scala,<br>
+    ruota le dita = ruota · ⚙ in basso = riapre il pannello<br>
     <b>Mouse</b>: trascina = sposta · <kbd>Shift</kbd>+trascina = ruota<br>
     rotella = scala · <kbd>Shift</kbd>+rotella = ruota<br>
     <b>Tastiera</b> (<kbd>Shift</kbd> ×10, <kbd>Alt</kbd> fine):<br>
@@ -114,6 +133,7 @@
     <kbd>H</kbd>/<kbd>Tab</kbd> pannello · <kbd>F</kbd> schermo intero · <kbd>G</kbd> griglia · <kbd>O</kbd> apri
   </div>
 </div>
+<button id="fab" title="Mostra pannello (H)">⚙</button>
 <div id="toast"></div>
 
 <script>
@@ -311,8 +331,16 @@
   const togglePanel = () => document.body.classList.toggle('hidepanel');
   const toggleCorners = () => { document.body.classList.toggle('corners'); render(); };
   const toggleGrid = () => { document.body.classList.toggle('grid'); render(); };
-  const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  const toggleFs = () => {
+    const el = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement)
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (el.requestFullscreen || el.webkitRequestFullscreen)
+      Promise.resolve((el.requestFullscreen || el.webkitRequestFullscreen).call(el)).catch(() => toast('Schermo intero non disponibile'));
+    else toast('Schermo intero non supportato: usa "Aggiungi a Home"');
+  };
   $('#closePanel').onclick = togglePanel;
+  $('#fab').onclick = togglePanel;
   $('#fsBtn').onclick = toggleFs;
   $('#lock').onchange = e => { S.lock = e.target.checked; render(); };
   $('#flipH').onclick = () => { S.flipH = !S.flipH; render(); };
@@ -342,43 +370,78 @@
     catch { toast('File non valido'); }
   };
 
-  // ---------- mouse ----------
-  let drag = null;
-  stage.addEventListener('pointerdown', e => {
-    if (!natW || e.button !== 0) return;
-    const h = e.target.closest('.handle');
-    stage.setPointerCapture(e.pointerId);
-    if (h) {
-      selCorner = +h.dataset.i;
-      drag = { mode: 'corner', i: selCorner, x: e.clientX, y: e.clientY };
-    } else if (e.shiftKey) {
-      const cx = innerWidth / 2 + S.tx, cy = innerHeight / 2 + S.ty;
-      drag = { mode: 'rot', a0: Math.atan2(e.clientY - cy, e.clientX - cx), r0: S.rot, cx, cy };
+  // ---------- mouse / touch ----------
+  // 1 pointer: move (Shift = rotate). 2 fingers: pinch = scale, twist = rotate, drag = move.
+  const pts = new Map();
+  let gesture = null, cornerDrag = null;
+  const wrapDeg = r => ((r + 180) % 360 + 360) % 360 - 180;
+
+  function startGesture(shift) {
+    const p = [...pts.values()];
+    if (p.length === 0) { gesture = null; return; }
+    const cx = innerWidth / 2 + S.tx, cy = innerHeight / 2 + S.ty;
+    if (p.length === 1) {
+      gesture = shift
+        ? { mode: 'rot', a0: Math.atan2(p[0].y - cy, p[0].x - cx), r0: S.rot, cx, cy }
+        : { mode: 'move', x: p[0].x, y: p[0].y };
     } else {
-      drag = { mode: 'move', x: e.clientX, y: e.clientY };
+      const [a, b] = p;
+      gesture = { mode: 'pinch',
+        d0: Math.hypot(b.x - a.x, b.y - a.y) || 1, a0: Math.atan2(b.y - a.y, b.x - a.x),
+        mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cx, cy, sx0: S.sx, sy0: S.sy, r0: S.rot };
+    }
+  }
+
+  stage.addEventListener('pointerdown', e => {
+    if (!natW || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    stage.setPointerCapture(e.pointerId);
+    const h = e.target.closest('.handle');
+    if (h && !cornerDrag) {
+      selCorner = +h.dataset.i;
+      cornerDrag = { id: e.pointerId, i: selCorner, x: e.clientX, y: e.clientY };
+    } else {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      startGesture(e.shiftKey);
     }
     stage.classList.add('dragging');
     render();
   });
   stage.addEventListener('pointermove', e => {
-    if (!drag) return;
-    if (drag.mode === 'move') {
-      S.tx += e.clientX - drag.x; S.ty += e.clientY - drag.y;
-      drag.x = e.clientX; drag.y = e.clientY;
-    } else if (drag.mode === 'corner') {
-      S.corners[drag.i][0] += e.clientX - drag.x; S.corners[drag.i][1] += e.clientY - drag.y;
-      drag.x = e.clientX; drag.y = e.clientY;
+    if (cornerDrag && cornerDrag.id === e.pointerId) {
+      S.corners[cornerDrag.i][0] += e.clientX - cornerDrag.x;
+      S.corners[cornerDrag.i][1] += e.clientY - cornerDrag.y;
+      cornerDrag.x = e.clientX; cornerDrag.y = e.clientY;
+      render(); return;
+    }
+    if (!pts.has(e.pointerId) || !gesture) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture;
+    if (g.mode === 'move') {
+      S.tx += e.clientX - g.x; S.ty += e.clientY - g.y;
+      g.x = e.clientX; g.y = e.clientY;
+    } else if (g.mode === 'rot') {
+      S.rot = wrapDeg(g.r0 + (Math.atan2(e.clientY - g.cy, e.clientX - g.cx) - g.a0) / DEG);
     } else {
-      const a = Math.atan2(e.clientY - drag.cy, e.clientX - drag.cx);
-      let r = drag.r0 + (a - drag.a0) / DEG;
-      r = ((r + 180) % 360 + 360) % 360 - 180;
-      S.rot = r;
+      const [a, b] = [...pts.values()];
+      const k = Math.hypot(b.x - a.x, b.y - a.y) / g.d0;
+      const da = Math.atan2(b.y - a.y, b.x - a.x) - g.a0;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      // keep the point under the fingers fixed while scaling/rotating
+      const vx = g.cx - g.mx, vy = g.cy - g.my, c = Math.cos(da), s = Math.sin(da);
+      S.tx = mx + k * (c * vx - s * vy) - innerWidth / 2;
+      S.ty = my + k * (s * vx + c * vy) - innerHeight / 2;
+      S.sx = g.sx0 * k; S.sy = g.sy0 * k;
+      S.rot = wrapDeg(g.r0 + da / DEG);
     }
     render();
   });
-  const endDrag = () => { drag = null; stage.classList.remove('dragging'); };
-  stage.addEventListener('pointerup', endDrag);
-  stage.addEventListener('pointercancel', endDrag);
+  const endPointer = e => {
+    if (cornerDrag && cornerDrag.id === e.pointerId) cornerDrag = null;
+    else if (pts.delete(e.pointerId)) startGesture(false);
+    if (!cornerDrag && !pts.size) stage.classList.remove('dragging');
+  };
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
   stage.addEventListener('wheel', e => {
     if (!natW) return;
     e.preventDefault();
@@ -435,11 +498,11 @@
   }
   // hide cursor when idle and panel is hidden
   let idle;
-  addEventListener('pointermove', () => {
+  ['pointermove', 'pointerdown'].forEach(ev => addEventListener(ev, () => {
     document.body.classList.remove('nocursor');
     clearTimeout(idle);
-    idle = setTimeout(() => { if (document.body.classList.contains('hidepanel')) document.body.classList.add('nocursor'); }, 2000);
-  });
+    idle = setTimeout(() => { if (document.body.classList.contains('hidepanel')) document.body.classList.add('nocursor'); }, 2500);
+  }));
 
   render();
 })();
