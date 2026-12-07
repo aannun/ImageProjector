@@ -17,7 +17,17 @@
   #stage.dragging { cursor: grabbing; }
   #warp { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: none; }
   #warp.show { display: block; }
-  #img { display: block; width: 100%; height: 100%; pointer-events: none; }
+  #img, #edges { display: block; width: 100%; height: 100%; pointer-events: none; }
+  #edges { position: absolute; inset: 0; display: none; }
+  #warp.mode-edges #img { visibility: hidden; }
+  #warp.mode-edges #edges { display: block; }
+  #warp.mode-bw #img { filter: grayscale(1) contrast(var(--bwc, 1)); }
+  .seg { display: flex; border: 1px solid #444; border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; background: #2c2c33; color: #ddd; border: none; padding: 7px 4px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid #444; }
+  .seg button.on { background: #1d5d8f; color: #fff; }
+  .modeopts { display: none; }
+  body.m-bw .modeopts.bw, body.m-edges .modeopts.edges { display: block; }
   #grid { position: absolute; inset: 0; display: none; pointer-events: none;
     background-image:
       linear-gradient(to right, rgba(0,255,120,.9) 2px, transparent 2px),
@@ -76,6 +86,17 @@
     button.b { padding: 8px 11px; }
     .row { margin: 9px 0; }
   }
+  #marks { position: fixed; inset: 0; pointer-events: none; z-index: 6; display: none; }
+  body.marks #marks { display: block; }
+  .mark { position: absolute; width: var(--ms); height: var(--ms); margin: calc(var(--ms) / -2) 0 0 calc(var(--ms) / -2);
+    border: 2px solid var(--mc); border-radius: 50%; }
+  .mark::before, .mark::after { content: ""; position: absolute; background: var(--mc); }
+  .mark::before { left: -30%; right: -30%; top: 50%; height: 2px; margin-top: -1px; }
+  .mark::after { top: -30%; bottom: -30%; left: 50%; width: 2px; margin-left: -1px; }
+  .mark:nth-child(1) { left: var(--mi); top: var(--mi); }
+  .mark:nth-child(2) { left: calc(100% - var(--mi)); top: var(--mi); }
+  .mark:nth-child(3) { left: calc(100% - var(--mi)); top: calc(100% - var(--mi)); }
+  .mark:nth-child(4) { left: var(--mi); top: calc(100% - var(--mi)); }
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: rgba(30,30,35,.95);
     padding: 6px 14px; border-radius: 6px; border: 1px solid #444; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 20; }
   #toast.show { opacity: 1; }
@@ -83,7 +104,7 @@
 </head>
 <body>
 <div id="stage">
-  <div id="warp"><img id="img" alt="" draggable="false"><div id="grid"></div></div>
+  <div id="warp"><img id="img" alt="" draggable="false"><canvas id="edges"></canvas><div id="grid"></div></div>
   <div class="handle" data-i="0">1</div>
   <div class="handle" data-i="1">2</div>
   <div class="handle" data-i="2">3</div>
@@ -98,6 +119,21 @@
     <button class="b" id="fsBtn">⛶ Schermo intero</button>
   </div>
   <input type="file" id="file" accept="image/*" hidden>
+
+  <h2>Modalità (M)</h2>
+  <div class="seg" id="modes">
+    <button data-m="normal">Normale</button>
+    <button data-m="bw">Bianco e nero</button>
+    <button data-m="edges">Contorni</button>
+  </div>
+  <div class="modeopts bw">
+    <div class="row"><label>Contrasto</label><input type="range" id="bwContrast" min="50" max="300" step="1"><span id="bwContrastV"></span><span></span></div>
+  </div>
+  <div class="modeopts edges">
+    <div class="row"><label>Sensibilità</label><input type="range" id="edgeSens" min="1" max="100" step="1"><span id="edgeSensV"></span><span></span></div>
+    <div class="row"><label>Spessore</label><input type="range" id="edgeWidth" min="1" max="6" step="1"><span id="edgeWidthV"></span><span></span></div>
+    <label class="check">Colore linee <input type="color" id="edgeColor"> <span style="color:#888">(sfondo: vedi "Generale")</span></label>
+  </div>
 
   <h2>Trasformazione</h2>
   <div id="ctrls"></div>
@@ -114,6 +150,12 @@
     <button class="b" id="cornersReset">Azzera angoli</button>
     <button class="b" id="gridBtn">▦ Griglia (G)</button>
   </div>
+
+  <h2>Segnalini di riferimento (K)</h2>
+  <div class="btns"><button class="b" id="marksBtn">⊕ Mostra segnalini</button></div>
+  <div class="row"><label>Distanza bordo</label><input type="range" id="markInset" min="0" max="400" step="1"><span id="markInsetV"></span><span></span></div>
+  <div class="row"><label>Dimensione</label><input type="range" id="markSize" min="10" max="200" step="1"><span id="markSizeV"></span><span></span></div>
+  <label class="check">Colore <input type="color" id="markColor"> <span style="color:#888">fissi sullo schermo, non si muovono con l'immagine</span></label>
 
   <h2>Generale</h2>
   <div class="btns">
@@ -135,9 +177,12 @@
     <kbd>←↑→↓</kbd> sposta · <kbd>Q</kbd>/<kbd>E</kbd> ruota · <kbd>+</kbd>/<kbd>−</kbd> scala<br>
     <kbd>Z</kbd>/<kbd>X</kbd> inclina X · <kbd>C</kbd>/<kbd>V</kbd> inclina Y<br>
     <kbd>P</kbd> angoli: <kbd>1</kbd>–<kbd>4</kbd> scegli angolo, frecce lo spostano<br>
+    <kbd>K</kbd> segnalini di riferimento negli angoli<br>
+    <kbd>M</kbd> cambia modalità (normale / B&amp;N / contorni)<br>
     <kbd>H</kbd>/<kbd>Tab</kbd> pannello · <kbd>F</kbd> schermo intero · <kbd>G</kbd> griglia · <kbd>O</kbd> apri
   </div>
 </div>
+<div id="marks"><div class="mark"></div><div class="mark"></div><div class="mark"></div><div class="mark"></div></div>
 <button id="fab" title="Mostra pannello (H)">⚙</button>
 <div id="toast"></div>
 
@@ -146,7 +191,9 @@
   const $ = s => document.querySelector(s);
   const DEG = Math.PI / 180;
   const DEF = { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, kx: 0, ky: 0, opacity: 1,
-    flipH: false, flipV: false, lock: true, corners: [[0,0],[0,0],[0,0],[0,0]], bg: '#000000' };
+    flipH: false, flipV: false, lock: true, corners: [[0,0],[0,0],[0,0],[0,0]], bg: '#000000',
+    marks: false, markInset: 40, markSize: 50, markColor: '#ff3030',
+    mode: 'normal', bwContrast: 1, edgeSens: 50, edgeWidth: 1, edgeColor: '#ffffff' };
   const clone = o => JSON.parse(JSON.stringify(o));
 
   let S = clone(DEF);
@@ -235,8 +282,28 @@
 
   // ---------- render ----------
   let saveTimer;
+  const MODES = ['normal', 'bw', 'edges'];
   function render() {
     document.body.style.background = S.bg;
+    for (const m of MODES) { warp.classList.toggle('mode-' + m, S.mode === m); document.body.classList.toggle('m-' + m, S.mode === m); }
+    document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode));
+    warp.style.setProperty('--bwc', S.bwContrast);
+    for (const [id, v, txt] of [['bwContrast', S.bwContrast * 100, Math.round(S.bwContrast * 100) + '%'],
+                                ['edgeSens', S.edgeSens, S.edgeSens], ['edgeWidth', S.edgeWidth, S.edgeWidth]]) {
+      if (document.activeElement !== $('#' + id)) $('#' + id).value = v;
+      $('#' + id + 'V').textContent = txt;
+    }
+    $('#edgeColor').value = S.edgeColor;
+    document.body.classList.toggle('marks', S.marks);
+    $('#marksBtn').classList.toggle('on', S.marks);
+    const mk = $('#marks').style;
+    mk.setProperty('--mi', S.markInset + 'px'); mk.setProperty('--ms', S.markSize + 'px'); mk.setProperty('--mc', S.markColor);
+    for (const id of ['markInset', 'markSize']) {
+      if (document.activeElement !== $('#' + id)) $('#' + id).value = S[id];
+      $('#' + id + 'V').textContent = S[id] + ' px';
+    }
+    $('#markColor').value = S.markColor;
+    if (S.mode === 'edges') scheduleEdges();
     $('#bg').value = S.bg;
     $('#lock').checked = S.lock;
     $('#flipH').classList.toggle('on', S.flipH);
@@ -309,6 +376,7 @@
         }
         if (curUrl) URL.revokeObjectURL(curUrl);
         curUrl = url; img.src = url;
+        srcImg = probe; edgesKey = '';
         render(); res();
       };
       probe.onerror = () => { toast('Immagine non valida'); URL.revokeObjectURL(url); res(); };
@@ -374,6 +442,79 @@
     try { S = Object.assign(clone(DEF), JSON.parse(await f.text())); render(); toast('Impostazioni importate'); }
     catch { toast('File non valido'); }
   };
+
+  // ---------- edge detection (contorni) ----------
+  let srcImg = null, edgesKey = '', edgesTimer;
+  function scheduleEdges() {
+    const key = [srcImg && srcImg.src, S.edgeSens, S.edgeWidth, S.edgeColor].join('|');
+    if (!srcImg || key === edgesKey) return;
+    edgesKey = key;
+    clearTimeout(edgesTimer);
+    edgesTimer = setTimeout(computeEdges, 60);
+  }
+  function computeEdges() {
+    const MAX = 2000;
+    const k = Math.min(1, MAX / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * k)), h = Math.max(1, Math.round(natH * k));
+    const cv = $('#edges'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(srcImg, 0, 0, w, h);
+    const src = ctx.getImageData(0, 0, w, h).data;
+    const n = w * h;
+    // per-channel (R, G, B) so colour changes are detected too, not only brightness.
+    // Transparent pixels count as white.
+    const ch = [0, 1, 2].map(c => {
+      const g = new Float32Array(n);
+      for (let i = 0, j = 0; i < n; i++, j += 4) { const a = src[j + 3] / 255; g[i] = src[j + c] * a + 255 * (1 - a); }
+      // 3x3 blur to reduce noise
+      const b = new Float32Array(n);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let sum = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; sum += g[yy * w + xx]; cnt++; } }
+        b[y * w + x] = sum / cnt;
+      }
+      return b;
+    });
+    // Sobel magnitude (strongest channel) + threshold
+    const thr = 3 + 120 * Math.pow(1 - S.edgeSens / 100, 2);
+    const thr2 = (thr * 4) ** 2;
+    let mask = new Uint8Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      for (const b of ch) {
+        const gx = -b[i - w - 1] - 2 * b[i - 1] - b[i + w - 1] + b[i - w + 1] + 2 * b[i + 1] + b[i + w + 1];
+        const gy = -b[i - w - 1] - 2 * b[i - w] - b[i - w + 1] + b[i + w - 1] + 2 * b[i + w] + b[i + w + 1];
+        if (gx * gx + gy * gy > thr2) { mask[i] = 1; break; }
+      }
+    }
+    // thicken lines (scaled to processing resolution)
+    const r = Math.round((S.edgeWidth - 1) / 2);
+    for (let pass = 0; pass < r; pass++) {
+      const m2 = mask.slice();
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (!mask[i] && (mask[i - 1] || mask[i + 1] || mask[i - w] || mask[i + w])) m2[i] = 1;
+      }
+      mask = m2;
+    }
+    const col = S.edgeColor.match(/\w\w/g).map(hx => parseInt(hx, 16));
+    const out = ctx.createImageData(w, h), o = out.data;
+    for (let i = 0, j = 0; i < n; i++, j += 4) if (mask[i]) { o[j] = col[0]; o[j + 1] = col[1]; o[j + 2] = col[2]; o[j + 3] = 255; }
+    ctx.putImageData(out, 0, 0);
+  }
+
+  $('#marksBtn').onclick = () => { S.marks = !S.marks; render(); };
+  $('#markInset').oninput = e => { S.markInset = +e.target.value; render(); };
+  $('#markSize').oninput = e => { S.markSize = +e.target.value; render(); };
+  $('#markColor').oninput = e => { S.markColor = e.target.value; render(); };
+  const setMode = m => { S.mode = m; render(); };
+  document.querySelectorAll('#modes button').forEach(bt => bt.onclick = () => setMode(bt.dataset.m));
+  $('#bwContrast').oninput = e => { S.bwContrast = e.target.value / 100; render(); };
+  $('#edgeSens').oninput = e => { S.edgeSens = +e.target.value; render(); };
+  $('#edgeWidth').oninput = e => { S.edgeWidth = +e.target.value; render(); };
+  $('#edgeColor').oninput = e => { S.edgeColor = e.target.value; render(); };
 
   // ---------- mouse / touch ----------
   // 1 pointer: move (Shift = rotate). 2 fingers: pinch = scale, twist = rotate, drag = move.
@@ -501,6 +642,8 @@
     else if (k === 'p') toggleCorners();
     else if (k === 'g') toggleGrid();
     else if (k === 'o') $('#file').click();
+    else if (k === 'k') S.marks = !S.marks;
+    else if (k === 'm') S.mode = MODES[(MODES.indexOf(S.mode) + 1) % MODES.length];
     else handled = false;
     if (handled) {
       e.preventDefault();
