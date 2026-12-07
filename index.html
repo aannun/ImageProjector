@@ -49,6 +49,10 @@
   .row label { color: #bbb; white-space: nowrap; }
   .row input[type=range] { width: 100%; accent-color: #4af; }
   .row input[type=number] { width: 100%; background: #111; color: #eee; border: 1px solid #444; border-radius: 4px; padding: 2px 4px; font: inherit; }
+  #closePanel { width: 36px; height: 36px; margin: -6px -6px 0 0; border-radius: 50%; border: 1px solid #444;
+    background: #2c2c33; color: #ddd; font-size: 16px; cursor: pointer; flex: none; }
+  #closePanel:hover { background: #3a3a44; color: #fff; }
+  @media (max-width: 600px) { #panel h1 { position: sticky; top: -12px; background: rgb(24,24,28); padding: 8px 0; margin-top: -8px; z-index: 1; } }
   .mini { background: none; border: none; color: #888; cursor: pointer; padding: 0; font-size: 14px; }
   .mini:hover { color: #fff; }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -88,7 +92,7 @@
 <div id="empty"><div><b>Trascina qui un'immagine</b></div><div>oppure premi <kbd>O</kbd> per aprirla, o incollala con <kbd>Ctrl</kbd>+<kbd>V</kbd></div></div>
 
 <div id="panel">
-  <h1>Image Projector <button class="mini" id="closePanel" title="Nascondi pannello (H)">✕</button></h1>
+  <h1>Image Projector <button id="closePanel" title="Nascondi pannello (H, o tocca fuori dal pannello)">✕</button></h1>
   <div class="btns">
     <button class="b" id="openBtn">📂 Apri immagine</button>
     <button class="b" id="fsBtn">⛶ Schermo intero</button>
@@ -122,6 +126,7 @@
 
   <h2>Comandi</h2>
   <div class="keys">
+    Tocca/clicca fuori dal pannello per chiuderlo<br>
     <b>Touch</b>: 1 dito = sposta · 2 dita: pizzica = scala,<br>
     ruota le dita = ruota · ⚙ in basso = riapre il pannello<br>
     <b>Mouse</b>: trascina = sposta · <kbd>Shift</kbd>+trascina = ruota<br>
@@ -435,6 +440,20 @@
     }
     render();
   });
+  // a quick tap/click outside the panel (without dragging) closes it
+  let tap = null;
+  stage.addEventListener('pointerdown', e => {
+    tap = (!tap && !e.target.closest('.handle')) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() } : 'cancel';
+  });
+  stage.addEventListener('pointermove', e => {
+    if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) tap = 'cancel';
+  });
+  stage.addEventListener('pointerup', e => {
+    if (tap && tap.id === e.pointerId && Date.now() - tap.t < 400 && !document.body.classList.contains('hidepanel')) togglePanel();
+  });
+  addEventListener('pointerup', () => { if (!pts.size && !cornerDrag) tap = null; });
+  addEventListener('pointercancel', () => { tap = null; });
+
   const endPointer = e => {
     if (cornerDrag && cornerDrag.id === e.pointerId) cornerDrag = null;
     else if (pts.delete(e.pointerId)) startGesture(false);
